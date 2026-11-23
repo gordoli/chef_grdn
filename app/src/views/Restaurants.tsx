@@ -24,10 +24,13 @@ import {
   restaurantMatchesFilters,
   restaurantNeighborhoods,
   restaurantCuisineRegions,
+  sortRestaurants,
+  type RestaurantSort,
   type RestaurantTab,
 } from '@/lib/restaurants';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CollectionSort } from '@/components/ui/collection-sort';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { useRestaurantImports } from '@/hooks/RestaurantImportProvider';
 import { RestaurantImports } from '@/components/restaurants/RestaurantImports';
@@ -38,6 +41,15 @@ import styles from './Restaurants.module.css';
 import { RestaurantSocialPills } from '@/components/restaurants/RestaurantSocialPills';
 import { RestaurantPhoto } from '@/components/restaurants/RestaurantPhoto';
 import { restaurantPhotoUrls } from '@/lib/restaurantYelp';
+import { sharedRestaurantLink, type SharedRestaurantLink } from '@/lib/restaurantShareTarget';
+const restaurantSorts = [
+  ['oldest', 'Oldest added'],
+  ['newest', 'Newest added'],
+  ['name', 'Name A–Z'],
+  ['location', 'Location A–Z'],
+  ['cuisine', 'Cuisine A–Z'],
+] as const;
+
 export function Restaurants() {
   const { restaurants, error, refresh, canEdit, isDemo, setFavorite } = useRestaurants();
   const [tab, setTab] = useState<RestaurantTab>('visited');
@@ -48,7 +60,9 @@ export function Restaurants() {
     useCollectionSearchDisclosure();
   const [cuisine, setCuisine] = useState('all');
   const [view, setView] = useState('list');
+  const [sort, setSort] = useState<RestaurantSort>('oldest');
   const [adding, setAdding] = useState(false);
+  const [initialImport, setInitialImport] = useState<SharedRestaurantLink>();
   const [importJobId, setImportJobId] = useState<string>();
   const { jobs: importJobs } = useRestaurantImports();
   const importRestaurantId = importJobs.find((job) => job.id === importJobId)?.restaurant_id;
@@ -57,7 +71,8 @@ export function Restaurants() {
   const params = useSearchParams();
   const router = useRouter();
   const prefix = isDemo ? '/demo' : '';
-  const { loading: sessionLoading } = useSession();
+  const { loading: sessionLoading, session } = useSession();
+  const shared = !isDemo && params.get('shared');
   useEffect(() => {
     if (params.get('roll') !== '1') return;
     setRollOpen(true);
@@ -66,13 +81,17 @@ export function Restaurants() {
     router.replace(`${prefix}/restaurants${query.size ? `?${query}` : ''}`, { scroll: false });
   }, [params, prefix, router]);
   useEffect(() => {
-    if (params.get('add') !== '1' || !canEdit) return;
+    if (!canEdit || (!isDemo && sessionLoading)) return;
+    const link = !isDemo && sharedRestaurantLink(params.get('shared'));
+    if (params.get('add') !== '1' && !link) return;
     setImportJobId(undefined);
+    setInitialImport(link || undefined);
     setAdding(true);
     const query = new URLSearchParams(params.toString());
     query.delete('add');
+    query.delete('shared');
     router.replace(`${prefix}/restaurants${query.size ? `?${query}` : ''}`, { scroll: false });
-  }, [params, canEdit, prefix, router]);
+  }, [params, canEdit, sessionLoading, isDemo, prefix, router]);
   const tabRestaurants = useMemo(
     () => restaurants.filter((r) => restaurantInTab(r, tab)),
     [restaurants, tab],
@@ -88,10 +107,12 @@ export function Restaurants() {
   const locations = [...new Set(tabRestaurants.flatMap(restaurantLocationLabels))].sort((a, b) =>
     a.localeCompare(b),
   );
-  const filtered = useMemo(
-    () => base.filter((r) => restaurantMatchesFilters(r, { tab, cuisine, location, search })),
-    [base, tab, cuisine, location, search],
-  );
+  const filtered = useMemo(() => {
+    const matches = base.filter((r) =>
+      restaurantMatchesFilters(r, { tab, cuisine, location, search }),
+    );
+    return view === 'list' ? sortRestaurants(matches, sort) : matches;
+  }, [base, tab, cuisine, location, search, sort, view]);
   const favorite = async (id: string, value: boolean) => {
     setPendingFavorite(id);
     try {
@@ -134,10 +155,27 @@ export function Restaurants() {
           <RestaurantRoll open={rollOpen} onOpenChange={setRollOpen} />
         </SegmentedControl>
       </div>
+      {shared &&
+        !sessionLoading &&
+        !adding &&
+        (!sharedRestaurantLink(shared) ? (
+          <p role="status">Share a Yelp business or TikTok video link to import it here.</p>
+        ) : !session ? (
+          <Button asChild variant="outline">
+            <Link
+              href={`/sign-in?${new URLSearchParams({ next: `/restaurants?${new URLSearchParams({ shared })}` })}`}
+            >
+              Sign in to import the shared link
+            </Link>
+          </Button>
+        ) : !canEdit ? (
+          <p role="status">Only the collection owner can import shared restaurants.</p>
+        ) : null)}
       {canEdit && !isDemo && (
         <RestaurantImports
           onReview={(id) => {
             setImportJobId(id);
+            setInitialImport(undefined);
             setAdding(true);
           }}
         />
@@ -170,6 +208,14 @@ export function Restaurants() {
             </Button>
           ))}
         </SegmentedControl>
+        {view === 'list' && (
+          <CollectionSort
+            label="Sort restaurants"
+            value={sort}
+            options={restaurantSorts}
+            onChange={setSort}
+          />
+        )}
       </div>
       <div className="category-chips" role="group" aria-label="Restaurant filters">
         <button
@@ -386,12 +432,16 @@ export function Restaurants() {
           ))}
         </div>
       )}
-      {adding && (
+      {adding && canEdit && (
         <RestaurantEditor
-          key={importJobId ?? 'new'}
+          key={importJobId ?? initialImport?.url ?? 'new'}
           open={adding}
-          onOpenChange={setAdding}
+          onOpenChange={(open) => {
+            setAdding(open);
+            if (!open) setInitialImport(undefined);
+          }}
           importJobId={importJobId}
+          initialImport={initialImport}
           restaurant={restaurants.find((restaurant) => restaurant.id === importRestaurantId)}
         />
       )}

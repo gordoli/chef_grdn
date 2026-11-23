@@ -21,18 +21,23 @@ import {
 } from './RestaurantFormSteps';
 import { restaurantEditorTitles } from '@/lib/restaurantEditor';
 import { useRestaurantEditor } from '@/hooks/useRestaurantEditor';
+import { useRestaurantSearch } from '@/hooks/useRestaurantSearch';
 import styles from './RestaurantEditor.module.css';
 import type { Restaurant } from '@/lib/restaurants';
-import { restaurantYelpSearchUrl } from '@/lib/restaurantTikTok';
+import type { SharedRestaurantLink } from '@/lib/restaurantShareTarget';
+import { restaurantSearchLocation, restaurantSearchTerm } from '@/lib/restaurantDiscovery';
+import { RestaurantSourceSearch } from './RestaurantSourceSearch';
 
 export function RestaurantEditor({
   restaurant,
   open,
   onOpenChange,
   importJobId,
+  initialImport,
 }: {
   restaurant?: Restaurant;
   importJobId?: string;
+  initialImport?: SharedRestaurantLink;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -76,12 +81,24 @@ export function RestaurantEditor({
     importLink,
     importYelp,
     importTikTok,
+    applyTikTok,
     submit,
-  } = useRestaurantEditor(restaurant, onOpenChange, importJobId);
-  const yelpSearch = restaurantYelpSearchUrl(
-    draft.name,
-    draft.locations[0]?.address || tikTokPreview?.location || draft.neighborhood,
-  );
+  } = useRestaurantEditor(restaurant, onOpenChange, importJobId, initialImport);
+  const discovery = useRestaurantSearch(isDemo ? undefined : session?.access_token);
+  const searchSource = step === 'yelp-search' ? 'yelp' : step === 'tiktok-search' ? 'tiktok' : null;
+  const yelpName = draft.name.trim().slice(0, 150);
+  const yelpLocation = (
+    draft.locations[locationIndex]?.address ||
+    tikTokPreview?.location ||
+    draft.locations[locationIndex]?.neighborhood ||
+    ''
+  )
+    .trim()
+    .slice(0, 200);
+  const showSearch = (source: 'yelp' | 'tiktok') => {
+    discovery.reset();
+    navigate(source === 'yelp' ? 'yelp-search' : 'tiktok-search');
+  };
   const clipboard = useClipboardPaste(open && (step === 'yelp' || step === 'tiktok'));
   return (
     <AddSheet
@@ -91,7 +108,14 @@ export function RestaurantEditor({
       busy={busy || importing}
       form={step === 'details'}
       focusKey={`${step}-${wizardStep}`}
-      onBack={step !== 'source' || restaurant || draft.name ? goBack : undefined}
+      onBack={
+        step !== 'source' || restaurant || draft.name
+          ? () => {
+              if (searchSource) discovery.reset();
+              goBack();
+            }
+          : undefined
+      }
       className="restaurant-editor"
     >
       {step === 'source' && (
@@ -106,9 +130,40 @@ export function RestaurantEditor({
         <AddSourceOptions
           options={[
             { label: 'Website', icon: Globe, onSelect: () => navigate('website') },
-            { label: 'Yelp', icon: Search, onSelect: () => navigate('yelp') },
-            { label: 'TikTok', icon: Video, onSelect: () => navigate('tiktok') },
+            {
+              label: 'Yelp',
+              icon: Search,
+              onSelect: () => (isDemo ? navigate('yelp') : showSearch('yelp')),
+            },
+            {
+              label: 'TikTok',
+              icon: Video,
+              onSelect: () => (isDemo ? navigate('tiktok') : showSearch('tiktok')),
+            },
           ]}
+        />
+      )}
+      {searchSource && (
+        <RestaurantSourceSearch
+          key={searchSource}
+          source={searchSource}
+          discovery={discovery}
+          initialTerm={searchSource === 'yelp' ? yelpName : undefined}
+          initialLocation={searchSource === 'yelp' ? yelpLocation : undefined}
+          onPaste={() => {
+            discovery.reset();
+            navigate(searchSource);
+          }}
+          onSelect={(result) => {
+            discovery.reset();
+            if (searchSource === 'tiktok') {
+              if (result.video) applyTikTok(result.video);
+            } else {
+              setYelpLink(result.url);
+              navigate('yelp');
+              if (!restaurant || draft.locations.length <= 1) void importYelp(result.url);
+            }
+          }}
         />
       )}
       {(step === 'yelp' || step === 'tiktok') && (
@@ -163,11 +218,14 @@ export function RestaurantEditor({
               <Clipboard aria-hidden="true" /> Paste from clipboard
             </Button>
           )}
-          {step === 'yelp' && yelpSearch && (
-            <Button type="button" variant="ghost" asChild>
-              <a href={yelpSearch} target="_blank" rel="noreferrer">
-                <Search /> Search Yelp
-              </a>
+          {!isDemo && !importing && !socialImport.job && (
+            <Button
+              type="button"
+              variant="ghost"
+              className={styles.paste}
+              onClick={() => showSearch(step)}
+            >
+              <Search /> Search {step === 'yelp' ? 'Yelp' : 'TikTok'}
             </Button>
           )}
           {step === 'yelp' && restaurant && draft.locations.length > 1 && (
@@ -282,7 +340,19 @@ export function RestaurantEditor({
             noValidate
           >
             {wizardStep === 'main' && tikTokPreview && (
-              <Button type="button" variant="outline" onClick={() => openImport('yelp')}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  discovery.reset();
+                  openImport('yelp-search');
+                  if (
+                    restaurantSearchTerm.safeParse(yelpName).success &&
+                    restaurantSearchLocation.safeParse(yelpLocation).success
+                  )
+                    void discovery.search('yelp', yelpName, yelpLocation);
+                }}
+              >
                 <Search /> Find on Yelp
               </Button>
             )}

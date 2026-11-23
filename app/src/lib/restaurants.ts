@@ -220,6 +220,35 @@ export function restaurantLocationLabels(
 }
 export type RestaurantTab = 'visited' | 'want_to_go';
 
+export type RestaurantSort = 'oldest' | 'newest' | 'name' | 'location' | 'cuisine';
+
+export function sortRestaurants(restaurants: Restaurant[], sort: RestaurantSort): Restaurant[] {
+  const byName = (a: Restaurant, b: Restaurant) => a.name.localeCompare(b.name);
+  if (sort === 'name') return [...restaurants].sort(byName);
+  if (sort === 'oldest' || sort === 'newest') {
+    const direction = sort === 'oldest' ? 1 : -1;
+    return [...restaurants].sort(
+      (a, b) => direction * (Date.parse(a.created_at) - Date.parse(b.created_at)) || byName(a, b),
+    );
+  }
+  const entries = restaurants.map((restaurant) => {
+    const primary = restaurantLocations(restaurant)[0];
+    const label =
+      sort === 'location'
+        ? primary?.neighborhood.trim() || primary?.address?.trim()
+        : restaurantCuisineRegions(restaurant.cuisine)[0] || restaurant.cuisine.trim();
+    return { restaurant, label };
+  });
+  return entries
+    .sort(
+      (a, b) =>
+        Number(!a.label) - Number(!b.label) ||
+        (a.label ?? '').localeCompare(b.label ?? '') ||
+        byName(a.restaurant, b.restaurant),
+    )
+    .map(({ restaurant }) => restaurant);
+}
+
 export type RestaurantFilters = {
   tab: RestaurantTab;
   favoritesOnly?: boolean;

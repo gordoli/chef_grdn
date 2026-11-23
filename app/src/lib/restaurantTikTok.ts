@@ -21,7 +21,7 @@ export function canonicalTikTokImportUrl(value: string): string | null {
   return null;
 }
 
-/** Only explicit location lines become suggestions; prose is never guessed as a business name. */
+/** Extract recognizable venue and locality patterns for review. */
 export function tikTokCaptionDetails(caption: string): {
   name: string;
   address: string | null;
@@ -31,24 +31,46 @@ export function tikTokCaptionDetails(caption: string): {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const pinned = lines.findIndex((line) => /📍|📌|^(?:restaurant|location)\s*:/i.test(line));
-  if (pinned < 0) return { name: '', address: null, location: null };
-  const line = lines[pinned]
-    .replace(/^.*?(?:📍|📌|(?:restaurant|location)\s*:)\s*/i, '')
+  const pinned = lines.findIndex((line) => /📍|📌|^(?:restaurant|spot|location)\s*:/i.test(line));
+  const labeledCity = lines
+    .find((line) => /^(?:city|area|neighborhood)\s*:/i.test(line))
+    ?.replace(/^[^:]+:\s*/, '')
+    .split('#')[0]
+    .trim()
+    .slice(0, 200);
+  const cityState = /[\p{L}][\p{L}.'’ -]{1,60},\s*[A-Z]{2}(?:\s+\d{5})?/u;
+  const venueAndCity = new RegExp(
+    `^(.{2,120}?)(?:\\s+[–—|]\\s+|\\s+in\\s+|,\\s+)(${cityState.source})$`,
+    'u',
+  );
+  const headline = lines[0]?.split('#')[0].trim();
+  const line = (pinned >= 0 ? lines[pinned] : (headline ?? ''))
+    .replace(/^.*?(?:📍|📌|(?:restaurant|spot|location)\s*:)\s*/i, '')
     .split('#')[0]
     .trim();
+  const placePair = venueAndCity.exec(
+    line
+      .split(/[👀📍📌]/u)[0]
+      .trim()
+      .replace(/^(?:trying|dinner at|lunch at|brunch at|we tried)\s+/i, ''),
+  );
+  if (pinned < 0 && !placePair) return { name: '', address: null, location: labeledCity || null };
   const addressPattern =
     /\b\d{1,6}\s+(?:[\p{L}\p{N}.'’-]+\s+){1,7}(?:St(?:reet)?|Ave(?:nue)?|Blvd|Boulevard|Rd|Road|Way|Dr(?:ive)?|Ln|Lane)\b[^#📍📌\n]{0,150}/iu;
   const match = addressPattern.exec(line);
-  const following = !match && lines[pinned + 1] ? addressPattern.exec(lines[pinned + 1]) : null;
+  const following = !match && pinned >= 0 ? addressPattern.exec(lines[pinned + 1] ?? '') : null;
+  const cityOnly = !placePair && new RegExp(`^${cityState.source}$`, 'u').test(line);
   const name = (
-    match
-      ? line.slice(0, match.index)
-      : line.split(/\s+\|\s+|\s+[–—]\s+|[👀📍📌]/u)[0].split(',')[0]
+    cityOnly
+      ? ''
+      : match
+        ? line.slice(0, match.index)
+        : (placePair?.[1] ?? line.split(/\s+\|\s+|\s+[–—]\s+|[👀📍📌]/u)[0].split(',')[0])
   ).replace(/^[\s,|:–—-]+|[\s,|:–—-]+$/g, '');
   const address = (match?.[0] ?? following?.[0])?.trim().slice(0, 500) || null;
   const location =
     address ||
+    (cityOnly ? line : placePair?.[2]) ||
     line
       .split(/\s+\|\s+|\s+[–—]\s+|,\s*/)
       .slice(1)
@@ -56,6 +78,7 @@ export function tikTokCaptionDetails(caption: string): {
       .split(/[👀📍📌]/u)[0]
       .trim()
       .slice(0, 200) ||
+    labeledCity ||
     null;
   return {
     name:

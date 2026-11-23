@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   handleRestaurantImport: vi.fn(),
   handleSocialImport: vi.fn(),
   handleTikTokImport: vi.fn(),
+  handleYelpSearch: vi.fn(),
 }));
 vi.mock('./auth', () => ({ authenticateOwner: mocks.authenticateOwner }));
 vi.mock('./import', () => ({ handleImport: mocks.handleImport }));
@@ -15,11 +16,13 @@ vi.mock('./restaurantSocialImport', () => ({
   handleTikTokImport: mocks.handleTikTokImport,
 }));
 vi.mock('./image', () => ({ handleImportImage: mocks.handleImportImage }));
+vi.mock('./restaurantYelpSearch', () => ({ handleYelpSearch: mocks.handleYelpSearch }));
 import { POST as importRecipe } from '../src/app/api/import/route';
 import { POST as importRestaurant } from '../src/app/api/import-restaurant/route';
 import { POST as importYelp } from '../src/app/api/import-yelp/route';
 import { POST as importTikTok } from '../src/app/api/import-tiktok/route';
 import { POST as importImage } from '../src/app/api/import-image/route';
+import { GET as searchYelp } from '../src/app/api/search-yelp/route';
 beforeEach(() => {
   vi.resetAllMocks();
 });
@@ -29,6 +32,7 @@ for (const [name, route, service] of [
   ['image', importImage, mocks.handleImportImage],
   ['Yelp', importYelp, mocks.handleSocialImport],
   ['TikTok', importTikTok, mocks.handleTikTokImport],
+  ['Yelp search', searchYelp, mocks.handleYelpSearch],
 ] as const) {
   describe(`${name} Next.js route authorization`, () => {
     it('returns the authentication failure without fetching an upstream site', async () => {

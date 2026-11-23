@@ -23,6 +23,42 @@
   flex-wrap: wrap;
   gap: var(--space-8);
 }
+.sourceSearchForm,
+.sourceResults {
+  display: grid;
+  gap: var(--space-12);
+}
+.sourceResults {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sourceResults li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding-block: var(--space-12);
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.sourceResults li p {
+  margin: 0;
+  font-size: var(--text-12);
+  color: var(--muted-foreground);
+}
+.sourceResults li a,
+.providerLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  text-decoration: underline;
+  text-underline-offset: var(--space-4);
+}
+.sourceResults li a svg,
+.sourceResults li button {
+  flex-shrink: 0;
+}
 .caption {
   white-space: pre-wrap;
 }

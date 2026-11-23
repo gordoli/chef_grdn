@@ -24,6 +24,10 @@
   }
 }
 @media (max-width: 850px) {
+  .collection-control-row {
+    flex-wrap: wrap;
+    gap: var(--space-8) var(--space-16);
+  }
   .brand {
     font-size: var(--text-20);
   }
@@ -141,7 +145,7 @@
     left: 15px;
     width: 16px;
   }
-  .toolbar-actions {
+  .toolbar-actions .view-toggle {
     display: none;
   }
   .category-chips {

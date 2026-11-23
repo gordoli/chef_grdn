@@ -68,3 +68,12 @@ Apply `supabase/migrations/0006_restaurants.sql` once to create the public resta
 Apply `supabase/migrations/0007_restaurant_locations.sql` after 0006 for multiple restaurant locations and the Dumpling Story merge. Both are applied to the connected project. Old Dumpling Story links remain compatible through redirects.
 
 Apply `supabase/migrations/0011_restaurant_takeout.sql` for the owner-managed Takeout attribute (applied to the connected project). It defaults to false and uses the existing restaurant permissions. The collection filters combine visit status, Favorites, Takeout, cuisine, neighborhood, and search; locations are taken from each saved branch. No additional environment variables are needed.
+
+### Restaurant discovery
+
+Set `YELP_API_KEY` locally and in Vercel for Yelp Places business search. `BRIGHTDATA_API_KEY` powers TikTok keyword discovery and the existing Yelp and TikTok link importers. Both variables are server-only. In Restaurants, choose **Add → Import → Yelp** or **TikTok** to search. **Paste a link** opens direct link import. After importing a TikTok video, **Find on Yelp** uses the available venue and location hints for an editable search. Check the address before choosing a result.
+
+### Import from the phone share sheet
+
+- **Android:** Install Chef GRDN from Chrome. In Yelp or TikTok, choose **Share → Chef GRDN** to open the importer with the link filled in. If you installed an older build and it does not appear as a target, reinstall from Chrome after the new manifest is deployed.
+- **iPhone:** Create a shortcut called **Import to Chef GRDN**. In its details, turn on **Show in Share Sheet** and allow **URLs** and **Text** as input. Add **URL Encode** and set its input to **Shortcut Input**. Then add **Open URLs** with `https://grdn.recipes/share/restaurant?text=` followed immediately by the output of **URL Encode**. Use your deployed origin if it is different. In Yelp or TikTok, choose **Share → Import to Chef GRDN**. Sign in as the owner if prompted and tap Import to review the result.

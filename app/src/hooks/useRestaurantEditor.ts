@@ -1,6 +1,6 @@
 'use client';
 import { socialImportPolicy } from '@/config/loading';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useRestaurants } from './useRestaurants';
@@ -8,6 +8,7 @@ import { useSession } from './useSession';
 import { useRestaurantSocialImport } from './useRestaurantSocialImport';
 import { mergeYelpBusiness, mergeYelpReviewPhotos } from '@/lib/restaurantYelp';
 import { mergeTikTokImport, type TikTokImportResult } from '@/lib/restaurantTikTok';
+import type { SharedRestaurantLink } from '@/lib/restaurantShareTarget';
 import {
   restaurantEditorFieldStep,
   restaurantEditorInput,
@@ -27,6 +28,7 @@ export function useRestaurantEditor(
   restaurant: Restaurant | undefined,
   onOpenChange: (open: boolean) => void,
   importJobId?: string,
+  initialImport?: SharedRestaurantLink,
 ) {
   const { save, isDemo } = useRestaurants();
   const { session } = useSession();
@@ -35,12 +37,19 @@ export function useRestaurantEditor(
   const [yelpLink, setYelpLink] = useState(
     restaurant?.yelp_url ??
       restaurant?.yelp_data[0]?.url ??
-      (socialImport.job?.source === 'yelp' ? socialImport.job.url : ''),
+      (socialImport.job?.source === 'yelp' ? socialImport.job.url : undefined) ??
+      (initialImport?.source === 'yelp' ? initialImport.url : ''),
   );
   const [tikTokLink, setTikTokLink] = useState(
-    socialImport.job?.source === 'tiktok' ? socialImport.job.url : '',
+    socialImport.job?.source === 'tiktok'
+      ? socialImport.job.url
+      : initialImport?.source === 'tiktok'
+        ? initialImport.url
+        : '',
   );
-  const [tikTokPreview, setTikTokPreview] = useState<TikTokImportResult | null>(null);
+  const [tikTokPreview, setTikTokPreview] = useState<TikTokImportResult | null>(
+    socialImport.job?.source === 'yelp' ? (socialImport.job.related_tiktok ?? null) : null,
+  );
   const [locationIndex, setLocationIndex] = useState(socialImport.job?.location_index ?? 0);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [excludedPhotos, setExcludedPhotos] = useState<string[]>([]);
@@ -48,21 +57,37 @@ export function useRestaurantEditor(
     ...(restaurant ?? emptyRestaurant),
     locations: restaurantLocations(restaurant ?? emptyRestaurant),
   });
-  const [videos, setVideos] = useState(restaurant?.video_urls.join('\n') ?? '');
+  const [videos, setVideos] = useState(() =>
+    [
+      ...new Set([
+        ...(restaurant?.video_urls ?? []),
+        ...(tikTokPreview ? [tikTokPreview.video_url] : []),
+      ]),
+    ].join('\n'),
+  );
   const [photos, setPhotos] = useState(restaurant?.photo_urls.join('\n') ?? '');
   const [companions, setCompanions] = useState(restaurant?.companions.join(', ') ?? '');
   const [link, setLink] = useState(restaurant?.website ?? '');
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState('');
-  const [step, setStep] = useState<'source' | 'import' | 'website' | 'yelp' | 'tiktok' | 'details'>(
+  const [step, setStep] = useState<
+    | 'source'
+    | 'import'
+    | 'website'
+    | 'yelp'
+    | 'tiktok'
+    | 'yelp-search'
+    | 'tiktok-search'
+    | 'details'
+  >(
     restaurant
       ? 'details'
       : socialImport.job?.source === 'yelp'
         ? 'yelp'
         : socialImport.job?.source === 'tiktok'
           ? 'tiktok'
-          : 'source',
+          : (initialImport?.source ?? 'source'),
   );
   const [wizardStep, setWizardStep] = useState<RestaurantEditorStep>('main');
   const [importReturnStep, setImportReturnStep] = useState<RestaurantEditorStep>('main');
@@ -73,7 +98,7 @@ export function useRestaurantEditor(
     setStep(next);
     if (next === 'details') setWizardStep(importReturnStep);
   };
-  const openImport = (next: 'source' | 'tiktok' | 'yelp') => {
+  const openImport = (next: 'source' | 'tiktok' | 'yelp-search') => {
     setImportReturnStep(wizardStep);
     navigate(next);
   };
@@ -86,7 +111,8 @@ export function useRestaurantEditor(
         setImportReturnStep('main');
         navigate('source');
       }
-    } else if (step === 'source' || (step === 'yelp' && tikTokPreview)) navigate('details');
+    } else if (step === 'source' || ((step === 'yelp' || step === 'yelp-search') && tikTokPreview))
+      navigate('details');
     else if (step === 'import') navigate('source');
     else navigate('import');
   };
@@ -130,6 +156,20 @@ export function useRestaurantEditor(
     }
   };
   const appliedImport = useRef<{ id: string; complete: boolean } | null>(null);
+  const applyTikTok = useCallback(
+    (result: TikTokImportResult) => {
+      setDraft((previous) =>
+        importReturnStep === 'links' ? previous : mergeTikTokImport(previous, result),
+      );
+      setVideos((previous) =>
+        [...new Set([...previous.split('\n').filter(Boolean), result.video_url])].join('\n'),
+      );
+      setTikTokPreview(result);
+      setWizardStep(importReturnStep);
+      setStep('details');
+    },
+    [importReturnStep],
+  );
   const job = socialImport.job;
   useEffect(() => {
     if (!job) return;
@@ -148,24 +188,19 @@ export function useRestaurantEditor(
         appliedImport.current.complete = true;
       }
     } else if (job.result && appliedImport.current?.id !== job.id) {
-      const result = job.result;
-      setDraft((previous) =>
-        importReturnStep === 'links' ? previous : mergeTikTokImport(previous, result),
-      );
-      setVideos((previous) =>
-        [...new Set([...previous.split('\n').filter(Boolean), result.video_url])].join('\n'),
-      );
-      setTikTokPreview(result);
-      setWizardStep(importReturnStep);
-      setStep('details');
+      applyTikTok(job.result);
       appliedImport.current = { id: job.id, complete: true };
     }
-  }, [job, locationIndex, importReturnStep]);
-  const importYelp = async () => {
+  }, [job, locationIndex, applyTikTok]);
+  const importYelp = async (url = yelpLink) => {
     setImporting(true);
     setError('');
     try {
-      await socialImport.startYelp(yelpLink, { restaurantId: restaurant?.id, locationIndex });
+      await socialImport.startYelp(url, {
+        restaurantId: restaurant?.id,
+        locationIndex,
+        relatedTikTok: tikTokPreview ?? undefined,
+      });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Yelp import failed.');
     } finally {
@@ -272,6 +307,7 @@ export function useRestaurantEditor(
     importLink,
     importYelp,
     importTikTok,
+    applyTikTok,
     submit,
   };
 }

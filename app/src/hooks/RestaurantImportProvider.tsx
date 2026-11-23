@@ -19,6 +19,7 @@ import {
   restoreRestaurantImports,
   type RestaurantImportJob,
   type RestaurantImportSource,
+  type RestaurantImportTarget,
 } from '@/lib/restaurantImportJobs';
 import { socialImportPolicy } from '@/config/loading';
 import {
@@ -32,7 +33,7 @@ type ImportState = {
   start: (
     url: string,
     source: RestaurantImportSource,
-    target?: { restaurantId?: string; locationIndex?: number },
+    target?: RestaurantImportTarget,
   ) => Promise<string>;
   dismiss: (id: string) => void;
   resume: (id: string) => void;
@@ -169,7 +170,7 @@ export function RestaurantImportProvider({ children }: { children: ReactNode }) 
   const start = async (
     value: string,
     source: RestaurantImportSource,
-    target: { restaurantId?: string; locationIndex?: number } = {},
+    target: RestaurantImportTarget = {},
   ) => {
     if (!owner || !token) throw new Error('Sign in as the owner to import a restaurant.');
     const url = source === 'yelp' ? canonicalYelpImportUrl(value) : canonicalTikTokImportUrl(value);
@@ -186,7 +187,19 @@ export function RestaurantImportProvider({ children }: { children: ReactNode }) 
         job.location_index === (target.locationIndex ?? 0) &&
         job.expires > Date.now(),
     );
-    if (existing) return existing.id;
+    if (existing) {
+      if (existing.source === 'yelp' && target.relatedTikTok) {
+        const related = target.relatedTikTok;
+        update(owner, (jobs) =>
+          jobs.map((job) =>
+            job.id === existing.id && job.source === 'yelp'
+              ? { ...job, related_tiktok: related }
+              : job,
+          ),
+        );
+      }
+      return existing.id;
+    }
     if (jobs.length >= socialImportPolicy.maxQueuedImports)
       throw new Error('Review or dismiss an existing import first.');
     const { data } = await requestRestaurantImport(source, token, { action: 'start', url });
@@ -199,6 +212,7 @@ export function RestaurantImportProvider({ children }: { children: ReactNode }) 
       source,
       restaurant_id: target.restaurantId ?? null,
       location_index: target.locationIndex ?? 0,
+      related_tiktok: target.relatedTikTok,
       ticket: data.ticket,
       expires: Date.now() + socialImportPolicy.ticketLifetimeMs,
       status: 'running',

@@ -79,3 +79,10 @@ summary {
 button svg {
   flex-shrink: 0;
 }
+
+/* iOS zooms focused controls with smaller text, including compact editor fields. */
+@media (any-pointer: coarse) {
+  :is(input, textarea, select) {
+    font-size: var(--text-16) !important;
+  }
+}

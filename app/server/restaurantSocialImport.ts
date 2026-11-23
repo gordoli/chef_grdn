@@ -12,9 +12,12 @@ import { RestaurantImportError } from './restaurantFetch';
 import { resolveTikTokImportUrl } from './restaurantTikTok';
 import { resolveYelpImportUrl } from './restaurantYelpRedirect';
 import { canonicalYelpImportUrl } from '../src/lib/restaurantYelp';
+import { restaurantSearchTerm, type RestaurantSearchResult } from '../src/lib/restaurantDiscovery';
 
 const BUSINESS = 'gd_lgugwl0519h1p14rwk';
 const REVIEWS = 'gd_lgzhlu9323u3k24jkv';
+const TIKTOK = 'gd_lu702nij2f790tmv9h';
+const tikTokSearchLimit = 8;
 const snapshots = z.string().regex(/^sd_[A-Za-z0-9_-]{1,100}$/);
 const job = z.object({
   source: z.enum(['yelp', 'tiktok']).default('yelp'),
@@ -24,6 +27,12 @@ const job = z.object({
   reviews: snapshots.nullable(),
   expires: z.number(),
   warning: z.string().max(300),
+});
+const searchJob = z.object({
+  source: z.literal('tiktok-search'),
+  owner: z.string().max(100),
+  snapshot: snapshots,
+  expires: z.number(),
 });
 const plain = (value: unknown, max = 500) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -83,8 +92,12 @@ export async function brightDataRequest(
       502,
     );
   }
+  return readProviderJson(response, 'Bright Data');
+}
+
+export async function readProviderJson(response: Response, provider: 'Bright Data' | 'Yelp') {
   const reader = response.body?.getReader();
-  if (!reader) throw new RestaurantImportError('Bright Data returned an empty response.', 502);
+  if (!reader) throw new RestaurantImportError(`${provider} returned an empty response.`, 502);
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -94,14 +107,14 @@ export async function brightDataRequest(
       size += value.byteLength;
       if (size > socialImportPolicy.maxProviderBytes) {
         await reader.cancel();
-        throw new RestaurantImportError('Bright Data returned too much data.', 502);
+        throw new RestaurantImportError(`${provider} returned too much data.`, 502);
       }
       chunks.push(value);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
   } catch (error) {
     if (error instanceof RestaurantImportError) throw error;
-    throw new RestaurantImportError('Bright Data returned an unreadable response.', 502);
+    throw new RestaurantImportError(`${provider} returned an unreadable response.`, 502);
   } finally {
     reader.releaseLock();
   }
@@ -138,7 +151,7 @@ export async function startTikTokCollection(
   const canonical = canonicalTikTokImportUrl(url);
   if (!canonical) throw new RestaurantImportError('Paste a TikTok video link.', 400);
   const result = await brightDataRequest(
-    '/datasets/v3/trigger?dataset_id=gd_lu702nij2f790tmv9h&format=json&include_errors=true&notify=false&limit_per_input=1&limit_multiple_results=1',
+    `/datasets/v3/trigger?dataset_id=${TIKTOK}&format=json&include_errors=true&notify=false&limit_per_input=1&limit_multiple_results=1`,
     { input: [{ url: canonical }], limit_per_input: 1 },
     fetcher,
   );
@@ -167,12 +180,22 @@ export function parseTikTokImport(value: unknown, source: string) {
   const inputUrl = plain(record(raw.input).url, 2048);
   if (inputUrl && canonicalTikTokImportUrl(inputUrl) !== canonical)
     throw new RestaurantImportError('TikTok returned a different video. Check the link.', 422);
+  return tikTokPreview(raw, video);
+}
+
+function tikTokPreview(raw: Record<string, unknown>, video: string) {
   const caption = plain(raw.description, 10000);
+  const captionDetails = tikTokCaptionDetails(caption);
+  const place = record(raw.poi ?? raw.location);
+  const address = captionDetails.address || plain(place.address, 500) || null;
+  const city = [plain(place.city, 120), plain(place.state, 120)].filter(Boolean).join(', ');
   return tikTokImportResult.parse({
     video_url: video,
     caption,
     author: plain(raw.profile_username, 120),
-    ...tikTokCaptionDetails(caption),
+    name: plain(place.name, 200) || captionDetails.name,
+    address,
+    location: address || city || captionDetails.location,
   });
 }
 async function collectionReady(id: string, fetcher: typeof fetch): Promise<boolean> {
@@ -210,6 +233,41 @@ export async function readSocialCollection(
   fetcher: typeof fetch = fetch,
 ): Promise<unknown[] | null> {
   return (await collectionReady(id, fetcher)) ? collectionSnapshot(id, limit, fetcher) : null;
+}
+
+async function startTikTokSearch(term: string, fetcher: typeof fetch) {
+  const response = await brightDataRequest(
+    `/datasets/v3/trigger?dataset_id=${TIKTOK}&type=discover_new&discover_by=keyword&format=json&include_errors=false&notify=false`,
+    {
+      input: [{ search_keyword: term, num_of_posts: tikTokSearchLimit }],
+      limit_per_input: tikTokSearchLimit,
+    },
+    fetcher,
+  );
+  const snapshot = snapshots.safeParse(record(response).snapshot_id);
+  if (!snapshot.success)
+    throw new RestaurantImportError('Bright Data did not start the TikTok search.', 502);
+  return snapshot.data;
+}
+
+function tikTokSearchResults(rows: unknown[]): RestaurantSearchResult[] {
+  const seen = new Set<string>();
+  return rows.flatMap((row) => {
+    const raw = record(row);
+    const video = canonicalTikTokImportUrl(plain(raw.url, 2048));
+    const videoId = video && /\/video\/(\d+)$/.exec(video)?.[1];
+    if (!video || !videoId || raw.error || seen.has(videoId)) return [];
+    seen.add(videoId);
+    const author = plain(raw.profile_username, 120).replace(/^@/, '');
+    return [
+      {
+        url: video,
+        title: author ? `@${author}` : 'TikTok video',
+        description: plain(raw.description, 500),
+        video: tikTokPreview(raw, video),
+      },
+    ];
+  });
 }
 export function parseYelpBusiness(
   value: unknown,
@@ -311,11 +369,15 @@ export function parseYelpBusiness(
     reviews: parsedReviews,
   });
 }
-function seal(value: z.infer<typeof job>): string {
+function seal(value: z.infer<typeof job> | z.infer<typeof searchJob>): string {
   const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${payload}.${createHmac('sha256', key()).update(payload).digest('base64url')}`;
 }
-function unseal(ticket: string, owner: string): z.infer<typeof job> {
+function unseal<T extends { owner: string; expires: number }>(
+  ticket: string,
+  owner: string,
+  schema: z.ZodType<T>,
+): T {
   const [payload, signature, ...rest] = ticket.split('.');
   if (!payload || !signature || rest.length)
     throw new RestaurantImportError('This import link is invalid. Start a new import.', 400);
@@ -323,9 +385,9 @@ function unseal(ticket: string, owner: string): z.infer<typeof job> {
   const supplied = Buffer.from(signature, 'base64url');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
     throw new RestaurantImportError('This import link is invalid. Start a new import.', 400);
-  let parsed: z.infer<typeof job>;
+  let parsed: T;
   try {
-    parsed = job.parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
+    parsed = schema.parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
   } catch {
     throw new RestaurantImportError('This import link is invalid. Start a new import.', 400);
   }
@@ -336,6 +398,21 @@ function unseal(ticket: string, owner: string): z.infer<typeof job> {
   return parsed;
 }
 const quotas = new Map<string, { start: number; count: number }>();
+export function takeRestaurantLookupQuota(owner: string, operation: string, polling = false) {
+  const now = Date.now();
+  for (const [id, quota] of quotas)
+    if (now - quota.start >= socialImportPolicy.quotaWindowMs) quotas.delete(id);
+  const id = `${owner}:${operation}`;
+  const quota = quotas.get(id) ?? { start: now, count: 0 };
+  const limit = polling ? socialImportPolicy.maxPollRequests : socialImportPolicy.maxStartRequests;
+  if (
+    quota.count >= limit ||
+    (!quotas.has(id) && quotas.size >= socialImportPolicy.maxQuotaEntries)
+  )
+    throw new RestaurantImportError('Please wait a minute before trying again.', 429);
+  quotas.set(id, { ...quota, count: quota.count + 1 });
+}
+
 export async function handleSocialImport(
   request: Request,
   fetcher: typeof fetch = fetch,
@@ -379,23 +456,41 @@ export async function handleSocialImport(
           ticket: z.string().max(4096),
           preview: z.boolean().default(false),
         }),
+        z.object({ action: z.literal('search'), term: restaurantSearchTerm }),
+        z.object({ action: z.literal('poll-search'), ticket: z.string().max(4096) }),
       ])
       .safeParse(input);
     if (!parsed.success) return json({ error: 'Send a valid restaurant import request.' }, 400);
     const now = Date.now();
-    for (const [id, q] of quotas)
-      if (now - q.start >= socialImportPolicy.quotaWindowMs) quotas.delete(id);
-    const id = `${owner}:${source}:${parsed.data.action}`;
-    const quota = quotas.get(id) ?? { start: now, count: 0 };
-    if (
-      quota.count >=
-        (parsed.data.action === 'start'
-          ? socialImportPolicy.maxStartRequests
-          : socialImportPolicy.maxPollRequests) ||
-      (!quotas.has(id) && quotas.size >= socialImportPolicy.maxQuotaEntries)
-    )
-      return json({ error: 'Please wait a minute before trying again.' }, 429);
-    quotas.set(id, { ...quota, count: quota.count + 1 });
+    const action = parsed.data.action;
+    takeRestaurantLookupQuota(
+      owner,
+      `${source}:${action}`,
+      action === 'poll' || action === 'poll-search',
+    );
+    if (parsed.data.action === 'search') {
+      if (source !== 'tiktok')
+        return json({ error: 'This source does not support keyword search here.' }, 400);
+      const snapshot = await startTikTokSearch(parsed.data.term, fetcher);
+      return json(
+        {
+          ticket: seal({
+            source: 'tiktok-search',
+            owner,
+            snapshot,
+            expires: now + socialImportPolicy.ticketLifetimeMs,
+          }),
+        },
+        202,
+      );
+    }
+    if (parsed.data.action === 'poll-search') {
+      if (source !== 'tiktok')
+        return json({ error: 'This search belongs to a different source.' }, 400);
+      const { snapshot } = unseal(parsed.data.ticket, owner, searchJob);
+      const rows = await readSocialCollection(snapshot, tikTokSearchLimit, fetcher);
+      return rows ? json({ results: tikTokSearchResults(rows) }) : json({ status: 'running' }, 202);
+    }
     if (parsed.data.action === 'start') {
       let url =
         source === 'yelp'
@@ -440,7 +535,7 @@ export async function handleSocialImport(
         202,
       );
     }
-    const current = unseal(parsed.data.ticket, owner);
+    const current = unseal(parsed.data.ticket, owner, job);
     if (current.source !== source)
       throw new RestaurantImportError('This import belongs to a different source.', 400);
     if (source === 'tiktok') {

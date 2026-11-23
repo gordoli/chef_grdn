@@ -37,4 +37,20 @@ describe('saved background imports', () => {
     ).toEqual([]);
     expect(restoreRestaurantImports('{broken', owner, 1000)).toEqual([]);
   });
+  it('keeps the linked TikTok preview with the resumable Yelp import', () => {
+    const related_tiktok = {
+      video_url: 'https://www.tiktok.com/@reviewer/video/7703216902205721886',
+      name: 'Hinodeya',
+      caption: 'Hinodeya in San Francisco, CA',
+      author: 'reviewer',
+      address: null,
+      location: 'San Francisco, CA',
+    };
+    const restored = restoreRestaurantImports(
+      JSON.stringify([{ ...base, related_tiktok }]),
+      owner,
+      1000,
+    );
+    expect(restored).toMatchObject([{ source: 'yelp', related_tiktok }]);
+  });
 });

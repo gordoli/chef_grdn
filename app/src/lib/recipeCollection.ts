@@ -1,4 +1,35 @@
-import type { CookingStatus, Recipe } from './types';
+import type { CookingStatus, Recipe, Review } from './types';
+
+export type RecipeSort = 'collection' | 'title' | 'newest' | 'oldest' | 'rating';
+
+export function sortRecipes<T extends Pick<Recipe, 'id' | 'title' | 'created_at'>>(
+  recipes: T[],
+  sort: RecipeSort,
+  reviews: Review[],
+): T[] {
+  const byName = (a: T, b: T) => a.title.localeCompare(b.title);
+  if (sort === 'title') return [...recipes].sort(byName);
+  if (sort === 'newest' || sort === 'oldest') {
+    const direction = sort === 'oldest' ? 1 : -1;
+    return [...recipes].sort((a, b) => {
+      const first = Date.parse(a.created_at);
+      const second = Date.parse(b.created_at);
+      return Number.isNaN(first) !== Number.isNaN(second)
+        ? Number.isNaN(first)
+          ? 1
+          : -1
+        : direction * (first - second) || byName(a, b);
+    });
+  }
+  if (sort === 'rating') {
+    const average = (id: string) => {
+      const list = reviews.filter((review) => review.recipe_id === id);
+      return list.length ? list.reduce((sum, review) => sum + review.rating, 0) / list.length : 0;
+    };
+    return [...recipes].sort((a, b) => average(b.id) - average(a.id));
+  }
+  return recipes;
+}
 
 export const recipeTypes = [
   'Mains',

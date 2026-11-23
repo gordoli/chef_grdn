@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { socialImportPolicy } from '@/config/loading';
 import { yelpImportResult } from './restaurantYelp';
-import { tikTokImportResult } from './restaurantTikTok';
+import { tikTokImportResult, type TikTokImportResult } from './restaurantTikTok';
+
+export type RestaurantImportTarget = {
+  restaurantId?: string;
+  locationIndex?: number;
+  relatedTikTok?: TikTokImportResult;
+};
 
 const fields = {
   id: z.uuid(),
@@ -19,6 +25,7 @@ export const restaurantImportJob = z.discriminatedUnion('source', [
   z.object({
     ...fields,
     source: z.literal('yelp'),
+    related_tiktok: tikTokImportResult.optional(),
     result: yelpImportResult.nullable(),
     preview: yelpImportResult.nullable(),
   }),

@@ -16,6 +16,7 @@ export const socialImportPolicy = {
   websiteTimeoutMs: 25_000,
   pollIntervalMs: 5_000,
   maxPollAttempts: 120,
+  maxSearchPollAttempts: 36,
   ticketLifetimeMs: 24 * 60 * 60_000,
   maxQueuedImports: 8,
   maxPollFailures: 3,

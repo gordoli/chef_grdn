@@ -11,9 +11,45 @@ import {
   restaurantCuisineRegions,
   restaurantLocationLabels,
   restaurantMatchesFilters,
+  sortRestaurants,
 } from './restaurants';
 import { restaurantMetadata, restaurantShareUrl } from './restaurantSharing';
 import { demoRestaurants } from './restaurantSeeds';
+
+it('sorts restaurants by name, creation date, primary location and cuisine', () => {
+  const source = demoRestaurants[0];
+  const first = {
+    ...source,
+    name: 'Zen',
+    created_at: '2026-10-01T18:00:00Z',
+    cuisine: 'Ramen',
+    locations: [],
+    neighborhood: 'Richmond',
+  };
+  const second = {
+    ...source,
+    name: 'Lotus',
+    created_at: '2026-10-01T13:00:00-07:00',
+    cuisine: 'Cantonese',
+    locations: [{ ...restaurantLocations(source)[0], neighborhood: 'Chinatown' }],
+  };
+  const third = {
+    ...source,
+    name: 'A Place',
+    created_at: '2026-10-02T18:00:00Z',
+    cuisine: '',
+    locations: [],
+    neighborhood: null,
+    address: null,
+  };
+  const restaurants = [first, third, second];
+  expect(sortRestaurants(restaurants, 'name')).toEqual([third, second, first]);
+  expect(sortRestaurants(restaurants, 'oldest')).toEqual([first, second, third]);
+  expect(sortRestaurants(restaurants, 'newest')).toEqual([third, second, first]);
+  expect(sortRestaurants(restaurants, 'location')).toEqual([second, first, third]);
+  expect(sortRestaurants(restaurants, 'cuisine')).toEqual([second, first, third]);
+  expect(restaurants).toEqual([first, third, second]);
+});
 describe('restaurant records', () => {
   it('keeps the seven delivery favorites as visited Takeout places and the two dine-in additions as visited', () => {
     expect(demoRestaurants.filter((r) => r.is_takeout).map((r) => r.slug)).toEqual([

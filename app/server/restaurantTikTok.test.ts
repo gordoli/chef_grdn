@@ -86,6 +86,75 @@ describe('TikTok restaurant import', () => {
     expect(search.searchParams.get('find_loc')).toBe('San Francisco, CA');
     expect(restaurantYelpSearchUrl('   ', 'San Francisco')).toBeNull();
   });
+  it('recognizes venue and city clues in more caption formats', () => {
+    expect(tikTokCaptionDetails('Trying Hinodeya in San Francisco, CA\n#ramen')).toEqual({
+      name: 'Hinodeya',
+      address: null,
+      location: 'San Francisco, CA',
+    });
+    expect(tikTokCaptionDetails('Spot: Hinodeya\nCity: San Francisco #ramen')).toEqual({
+      name: 'Hinodeya',
+      address: null,
+      location: 'San Francisco',
+    });
+    expect(tikTokCaptionDetails('📍 San Francisco, CA')).toEqual({
+      name: '',
+      address: null,
+      location: 'San Francisco, CA',
+    });
+    expect(
+      parseTikTokImport(
+        {
+          url,
+          description: 'Dinner',
+          poi: { name: 'Hinodeya', city: 'San Francisco', state: 'CA' },
+        },
+        url,
+      ),
+    ).toMatchObject({ name: 'Hinodeya', location: 'San Francisco, CA', address: null });
+  });
+  it('scopes bounded keyword discovery to its owner and exposes only video previews', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ snapshot_id: 'sd_keyword' }));
+    const started = await handleTikTokImport(
+      req({ action: 'search', term: 'ramen in San Francisco' }),
+      fetcher,
+      'discovery-owner',
+    );
+    expect(started.status).toBe(202);
+    expect(fetcher.mock.calls[0][0]).toContain('type=discover_new&discover_by=keyword');
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+      input: [{ search_keyword: 'ramen in San Francisco', num_of_posts: 8 }],
+      limit_per_input: 8,
+    });
+    const { ticket } = await started.json();
+    expect(
+      (await handleTikTokImport(req({ action: 'poll-search', ticket }), fetcher, 'other-owner'))
+        .status,
+    ).toBe(403);
+    expect(
+      (await handleTikTokImport(req({ action: 'poll', ticket }), fetcher, 'discovery-owner'))
+        .status,
+    ).toBe(400);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher
+      .mockResolvedValueOnce(Response.json({ status: 'ready' }))
+      .mockResolvedValueOnce(Response.json([raw, raw, { url: 'https://not-tiktok.com' }]));
+    const completed = await handleTikTokImport(
+      req({ action: 'poll-search', ticket }),
+      fetcher,
+      'discovery-owner',
+    );
+    expect(await completed.json()).toEqual({
+      results: [
+        {
+          url,
+          title: '@reviewer',
+          description: raw.description,
+          video: parseTikTokImport(raw, url),
+        },
+      ],
+    });
+  });
   it('starts short-link imports with the resolved video and verifies that same video when polling', async () => {
     vi.spyOn(tikTokResolver, 'resolveTikTokImportUrl').mockResolvedValue(url);
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ snapshot_id: 'sd_shared' }));

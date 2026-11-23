@@ -13,7 +13,6 @@ import {
   Search,
   X,
   Heart,
-  SlidersHorizontal,
   CircleCheck,
   CookingPot,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import { useCollectionSearchDisclosure } from '@/hooks/useCollectionSearchDisclo
 import { useRecipes } from '@/hooks/useRecipes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CollectionSort } from '@/components/ui/collection-sort';
 import { RecipeCard } from '@/components/RecipeCard';
 import { EmptyState } from '@/components/EmptyState';
 import {
@@ -28,8 +28,18 @@ import {
   groupRecipesByType,
   recipeTypeLabel,
   recipeCookingStatus,
+  sortRecipes,
+  type RecipeSort,
 } from '@/lib/recipeCollection';
 import type { CookingStatus } from '@/lib/types';
+const recipeSorts = [
+  ['collection', 'Recipe type'],
+  ['title', 'Name A–Z'],
+  ['newest', 'Newest added'],
+  ['oldest', 'Oldest added'],
+  ['rating', 'Highest rated'],
+] as const;
+
 export function Home() {
   const { recipes, reviews, favorites, loading, error, refresh, isDemo, canEdit } = useRecipes();
   const pathname = usePathname();
@@ -49,7 +59,7 @@ export function Home() {
   useEffect(() => {
     setView(localStorage.getItem('grdn.view') ?? 'grid');
   }, []);
-  const [sort, setSort] = useState('collection');
+  const [sort, setSort] = useState<RecipeSort>('collection');
   const prefix = isDemo ? '/demo' : '';
   const statusRecipes = useMemo(
     () => recipes.filter((recipe) => recipeCookingStatus(recipe) === cookingStatus),
@@ -60,37 +70,26 @@ export function Home() {
     [favoritesOnly, statusRecipes, favorites],
   );
   const types = [...new Set(base.map((r) => recipeTypeLabel(r.type)))].sort(compareRecipeTypes);
-  const filtered = useMemo(
-    () =>
-      base
-        .filter(
-          (r) =>
-            (type === 'All' || recipeTypeLabel(r.type) === type) &&
-            [
-              r.title,
-              r.type,
-              recipeTypeLabel(r.type),
-              ...r.tags,
-              ...r.ingredients.flatMap((s) => s.items.map((i) => i.raw)),
-              ...reviews
-                .filter((review) => review.recipe_id === r.id)
-                .map((review) => review.body ?? ''),
-            ]
-              .join(' ')
-              .toLowerCase()
-              .includes(search.toLowerCase().trim()),
-        )
-        .sort((a, b) =>
-          sort === 'title'
-            ? a.title.localeCompare(b.title)
-            : sort === 'newest'
-              ? b.created_at.localeCompare(a.created_at)
-              : sort === 'rating'
-                ? average(b.id, reviews) - average(a.id, reviews)
-                : 0,
-        ),
-    [base, type, search, sort, reviews],
-  );
+  const filtered = useMemo(() => {
+    const matches = base.filter(
+      (r) =>
+        (type === 'All' || recipeTypeLabel(r.type) === type) &&
+        [
+          r.title,
+          r.type,
+          recipeTypeLabel(r.type),
+          ...r.tags,
+          ...r.ingredients.flatMap((s) => s.items.map((i) => i.raw)),
+          ...reviews
+            .filter((review) => review.recipe_id === r.id)
+            .map((review) => review.body ?? ''),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(search.toLowerCase().trim()),
+    );
+    return sortRecipes(matches, sort, reviews);
+  }, [base, type, search, sort, reviews]);
   const groups =
     sort === 'collection' ? groupRecipesByType(filtered) : [{ type: null, recipes: filtered }];
   return (
@@ -142,20 +141,12 @@ export function Home() {
             ))}
           </SegmentedControl>
           <div className="toolbar-actions">
-            <label className="sort-control">
-              <SlidersHorizontal size={16} />
-              <span className="sr-only">Sort recipes</span>
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value)}
-                aria-label="Sort recipes"
-              >
-                <option value="collection">Recipe type</option>
-                <option value="title">Title A–Z</option>
-                <option value="newest">Newest first</option>
-                <option value="rating">Highest rated</option>
-              </select>
-            </label>
+            <CollectionSort
+              label="Sort recipes"
+              value={sort}
+              options={recipeSorts}
+              onChange={setSort}
+            />
             <div className="view-toggle" aria-label="Recipe layout">
               {[
                 { name: 'grid', icon: Grid2X2 },
@@ -344,9 +335,4 @@ export function Home() {
       </Suspense>
     </div>
   );
-}
-
-function average(id: string, reviews: import('@/lib/types').Review[]) {
-  const list = reviews.filter((r) => r.recipe_id === id);
-  return list.length ? list.reduce((sum, r) => sum + r.rating, 0) / list.length : 0;
 }

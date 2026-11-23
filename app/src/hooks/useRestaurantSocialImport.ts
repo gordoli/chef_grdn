@@ -2,7 +2,11 @@
 import { useState } from 'react';
 import { useRestaurantImports } from './RestaurantImportProvider';
 import { useRestaurants } from './useRestaurants';
-import { restaurantImportProgress, type RestaurantImportSource } from '@/lib/restaurantImportJobs';
+import {
+  restaurantImportProgress,
+  type RestaurantImportSource,
+  type RestaurantImportTarget,
+} from '@/lib/restaurantImportJobs';
 
 export function useRestaurantSocialImport(initialId?: string) {
   const imports = useRestaurantImports();
@@ -12,10 +16,12 @@ export function useRestaurantSocialImport(initialId?: string) {
   const start = async (
     url: string,
     source: RestaurantImportSource,
-    target?: { restaurantId?: string; locationIndex?: number },
+    target?: RestaurantImportTarget,
   ) => {
     if (isDemo) throw new Error('Imports are available in the live collection.');
     const id = await imports.start(url, source, target);
+    if (job?.source === 'tiktok' && job.status === 'ready' && target?.relatedTikTok)
+      imports.dismiss(job.id);
     setId(id);
   };
   const cancel = () => {
@@ -25,10 +31,8 @@ export function useRestaurantSocialImport(initialId?: string) {
   return {
     job,
     progress: job ? restaurantImportProgress(job) : '',
-    startYelp: (url: string, target?: { restaurantId?: string; locationIndex?: number }) =>
-      start(url, 'yelp', target),
-    startTikTok: (url: string, target?: { restaurantId?: string; locationIndex?: number }) =>
-      start(url, 'tiktok', target),
+    startYelp: (url: string, target?: RestaurantImportTarget) => start(url, 'yelp', target),
+    startTikTok: (url: string, target?: RestaurantImportTarget) => start(url, 'tiktok', target),
     cancel,
     resume: () => {
       if (id) imports.resume(id);

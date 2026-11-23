@@ -4,9 +4,21 @@ import {
   groupRecipesByType,
   recipeTypeLabel,
   recipeCookingStatus,
+  sortRecipes,
 } from './recipeCollection';
 import { previewRecipesSchema } from './validation';
 import seed from '../../seed/recipes.json';
+
+it('sorts by title and actual time added, with unknown legacy dates last', () => {
+  const recipes = [
+    { id: 'old', title: 'Stew', created_at: '2026-10-01T18:00:00Z' },
+    { id: 'new', title: 'Ziti', created_at: '2026-10-01T13:00:00-07:00' },
+    { id: 'legacy', title: 'Alfredo', created_at: '' },
+  ];
+  expect(sortRecipes(recipes, 'newest', []).map(({ id }) => id)).toEqual(['new', 'old', 'legacy']);
+  expect(sortRecipes(recipes, 'oldest', []).map(({ id }) => id)).toEqual(['old', 'new', 'legacy']);
+  expect(sortRecipes(recipes, 'title', []).map(({ id }) => id)).toEqual(['legacy', 'old', 'new']);
+});
 
 describe('recipe cooking status', () => {
   it('treats legacy recipes as made without changing their JSON', () => {
