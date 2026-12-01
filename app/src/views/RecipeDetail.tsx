@@ -134,10 +134,13 @@ export function RecipeDetailContent() {
                 <Heart fill={isFavorite ? 'currentColor' : 'none'} />
               </Button>
               {canEdit && (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={`${prefix}/r/${recipe.slug}/edit`}>
+                <Button asChild variant="ghost" size="icon">
+                  <Link
+                    href={`${prefix}/r/${recipe.slug}/edit`}
+                    aria-label="Edit recipe"
+                    title="Edit recipe"
+                  >
                     <Pencil />
-                    Edit
                   </Link>
                 </Button>
               )}

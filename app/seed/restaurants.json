@@ -1530,6 +1530,70 @@
         }
       ],
       "video_urls": []
+    },
+    {
+      "slug": "ninniku-ramen-izakaya",
+      "name": "Ninniku Ramen Izakaya",
+      "cuisine": "Japanese",
+      "neighborhood": "Japantown",
+      "locations": [
+        {
+          "neighborhood": "Japantown",
+          "address": "1730 Fillmore St, San Francisco, CA 94115",
+          "phone": "(415) 829-3411",
+          "latitude": 37.785467913145,
+          "longitude": -122.433073693763
+        }
+      ],
+      "status": "want_to_go",
+      "is_favorite": false,
+      "price_range": null,
+      "visited_on": null,
+      "rating": null,
+      "companions": [],
+      "notes": "",
+      "website": null,
+      "yelp_url": "https://www.yelp.com/biz/ninniku-ramen-izakaya-san-francisco",
+      "address": "1730 Fillmore St, San Francisco, CA 94115",
+      "phone": "(415) 829-3411",
+      "latitude": 37.785467913145,
+      "longitude": -122.433073693763,
+      "photo_urls": [
+        "https://fillmorestreetsf.com/wp-content/uploads/2026/10/Ninniku-Ramen-Izakaya-768x960.jpg"
+      ],
+      "video_urls": []
+    },
+    {
+      "slug": "pho-divis",
+      "name": "Pho Divis",
+      "cuisine": "Vietnamese",
+      "neighborhood": "NoPa",
+      "locations": [
+        {
+          "neighborhood": "NoPa",
+          "address": "553 Divisadero St, San Francisco, CA 94117",
+          "phone": "(415) 638-9818",
+          "latitude": 37.774536665273,
+          "longitude": -122.437829108204
+        }
+      ],
+      "status": "want_to_go",
+      "is_favorite": false,
+      "price_range": null,
+      "visited_on": null,
+      "rating": null,
+      "companions": [],
+      "notes": "",
+      "website": null,
+      "yelp_url": "https://www.yelp.com/biz/pho-divis-san-francisco",
+      "address": "553 Divisadero St, San Francisco, CA 94117",
+      "phone": "(415) 638-9818",
+      "latitude": 37.774536665273,
+      "longitude": -122.437829108204,
+      "photo_urls": [
+        "https://tb-static.uber.com/prod/image-proc/processed_images/09d014bc7a222fe0cb6cef7d17aeab5c/4bee0baf259f2b3c95aacdebea87e950.jpeg"
+      ],
+      "video_urls": []
     }
   ]
 }

@@ -72,7 +72,7 @@ describe('restaurant records', () => {
     }
   });
   it('keeps requested places and TikTok additions on the want-to-go list without invented ratings', () => {
-    expect(demoRestaurants).toHaveLength(37);
+    expect(demoRestaurants).toHaveLength(39);
     expect(demoRestaurants.filter((r) => r.status === 'want_to_go').map((r) => r.name)).toEqual([
       'Kevin’s Noodle House',
       'Pang',
@@ -81,6 +81,8 @@ describe('restaurant records', () => {
       'Brothers',
       'Ah Ma’s Kitchen',
       'Aziza',
+      'Ninniku Ramen Izakaya',
+      'Pho Divis',
     ]);
     expect(demoRestaurants.every((r) => r.rating === null && r.visited_on === null)).toBe(true);
     expect(demoRestaurants.find((r) => r.slug === 'ah-mas-kitchen')?.video_urls).toEqual([

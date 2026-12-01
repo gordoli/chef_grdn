@@ -37,6 +37,9 @@ export function useRestaurantSocialImport(initialId?: string) {
     resume: () => {
       if (id) imports.resume(id);
     },
-    consume: cancel,
+    finishSave: (restaurantId: string, waitingForPhotos: boolean) => {
+      if (id && waitingForPhotos) imports.keepYelpPhotos(id, restaurantId);
+      else cancel();
+    },
   };
 }

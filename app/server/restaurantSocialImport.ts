@@ -71,6 +71,10 @@ export async function brightDataRequest(
     if (error instanceof RestaurantImportError) throw error;
     throw new RestaurantImportError('Bright Data could not be reached. Try again later.', 502);
   }
+  if (response.status === 202 && path.startsWith('/datasets/v3/snapshot/')) {
+    await response.body?.cancel();
+    return { status: 'building' };
+  }
   if (!response.ok) {
     if ([401, 403].includes(response.status))
       throw new RestaurantImportError(
@@ -130,13 +134,10 @@ export async function startYelpCollection(
       'Paste a full Yelp business link, like yelp.com/biz/restaurant-name.',
       400,
     );
-  const limit = kind === 'business' ? 1 : 5;
+  const limit = kind === 'business' ? 1 : socialImportPolicy.maxYelpReviewSamples;
   const result = await brightDataRequest(
     `/datasets/v3/trigger?dataset_id=${kind === 'business' ? BUSINESS : REVIEWS}&format=json&include_errors=true&notify=false&limit_per_input=${limit}&limit_multiple_results=${limit}`,
-    {
-      input: [{ url: canonical, ...(kind === 'reviews' ? { unrecommended_reviews: false } : {}) }],
-      limit_per_input: limit,
-    },
+    [{ url: canonical, ...(kind === 'reviews' ? { unrecommended_reviews: false } : {}) }],
     fetcher,
   );
   const parsed = snapshots.safeParse(record(result).snapshot_id);
@@ -277,6 +278,15 @@ export function parseYelpBusiness(
 ): YelpBusiness {
   const raw = record(value);
   const url = canonicalYelpUrl(source);
+  if (
+    url &&
+    canonicalYelpUrl(plain(record(raw.input).url, 2048)) === url &&
+    /block was detected/i.test(plain(raw.error))
+  )
+    throw new RestaurantImportError(
+      'Bright Data could not access this Yelp listing. You can enter the details manually.',
+      422,
+    );
   if (!url || canonicalYelpUrl(plain(raw.url, 2048)) !== url || !plain(raw.name, 200) || raw.error)
     throw new RestaurantImportError('No matching restaurant was returned for this Yelp link.', 422);
   const finite = (v: unknown, max: number) =>
@@ -287,52 +297,54 @@ export function parseYelpBusiness(
   for (const [day, text] of Object.entries(record(raw.opening_hours)).slice(0, 7))
     if (typeof text === 'string') hours[day.slice(0, 20)] = plain(text, 200);
   const website = plain(raw.website, 2048);
-  const parsedReviews = reviews.slice(0, 5).flatMap((value) => {
-    const review = record(value);
-    if (
-      review.error ||
-      canonicalYelpUrl(plain(review.url, 2048)) !== url ||
-      typeof review.Rating !== 'number' ||
-      review.Rating < 0 ||
-      review.Rating > 5
-    )
-      return [];
-    const id = plain(review.review_id, 200);
-    const photos = Array.isArray(review.Review_image)
-      ? review.Review_image.filter((p): p is string => typeof p === 'string')
-          .filter((p) => {
-            try {
-              const u = new URL(p);
-              return (
-                publicWebsite(p) &&
-                u.hostname.endsWith('.yelpcdn.com') &&
-                u.pathname.startsWith('/bphoto/')
-              );
-            } catch {
-              return false;
-            }
-          })
-          .slice(0, 12)
-      : [];
-    return [
-      {
-        id,
-        url: id ? `${url}?hrid=${encodeURIComponent(id)}` : url,
-        author:
-          plain(
-            record(review.Review_auther).name ??
-              record(review.Review_auther).Username ??
-              record(review.Review_auther).display_name ??
-              review.Review_auther,
-            120,
-          ) || 'Yelp reviewer',
-        rating: review.Rating,
-        date: plain(review.date_iso_format ?? review.Date, 100),
-        text: plain(review.Content, 8000),
-        photos: [...new Set(photos)],
-      },
-    ];
-  });
+  const parsedReviews = reviews
+    .slice(0, socialImportPolicy.maxYelpReviewSamples)
+    .flatMap((value) => {
+      const review = record(value);
+      if (
+        review.error ||
+        canonicalYelpUrl(plain(review.url, 2048)) !== url ||
+        typeof review.Rating !== 'number' ||
+        review.Rating < 0 ||
+        review.Rating > 5
+      )
+        return [];
+      const id = plain(review.review_id, 200);
+      const photos = Array.isArray(review.Review_image)
+        ? review.Review_image.filter((p): p is string => typeof p === 'string')
+            .filter((p) => {
+              try {
+                const u = new URL(p);
+                return (
+                  publicWebsite(p) &&
+                  u.hostname.endsWith('.yelpcdn.com') &&
+                  u.pathname.startsWith('/bphoto/')
+                );
+              } catch {
+                return false;
+              }
+            })
+            .slice(0, 12)
+        : [];
+      return [
+        {
+          id,
+          url: id ? `${url}?hrid=${encodeURIComponent(id)}` : url,
+          author:
+            plain(
+              record(review.Review_auther).name ??
+                record(review.Review_auther).Username ??
+                record(review.Review_auther).display_name ??
+                review.Review_auther,
+              120,
+            ) || 'Yelp reviewer',
+          rating: review.Rating,
+          date: plain(review.date_iso_format ?? review.Date, 100),
+          text: plain(review.Content, 8000),
+          photos: [...new Set(photos)],
+        },
+      ];
+    });
   return yelpBusiness.parse({
     url,
     business_id: plain(raw.yelp_biz_id ?? raw.business_id, 200),
@@ -366,7 +378,9 @@ export function parseYelpBusiness(
     latitude: lng === null ? null : lat,
     longitude: lat === null ? null : lng,
     description: plain(raw.about_the_business ?? raw.from_the_business, 3000),
-    reviews: parsedReviews,
+    reviews: parsedReviews
+      .sort((first, second) => Number(second.photos.length > 0) - Number(first.photos.length > 0))
+      .slice(0, socialImportPolicy.maxReviews),
   });
 }
 function seal(value: z.infer<typeof job> | z.infer<typeof searchJob>): string {
@@ -396,6 +410,22 @@ function unseal<T extends { owner: string; expires: number }>(
   if (parsed.expires < Date.now())
     throw new RestaurantImportError('This import expired. Start again.', 410);
   return parsed;
+}
+
+function yelpResult(business: YelpBusiness, warning: string) {
+  return {
+    business,
+    warnings: [
+      warning,
+      !business.website ? 'Website was not returned. Add it below if you have it.' : '',
+      !business.reviews.some((r) => r.photos.length)
+        ? 'No review photos were returned. You can add photo links below.'
+        : '',
+      business.price_tier
+        ? `Yelp reports ${business.price_tier}. Enter a numeric price range if you know it.`
+        : '',
+    ].filter(Boolean),
+  };
 }
 const quotas = new Map<string, { start: number; count: number }>();
 export function takeRestaurantLookupQuota(owner: string, operation: string, polling = false) {
@@ -508,16 +538,20 @@ export async function handleSocialImport(
         );
       if (source === 'tiktok') url = await resolveTikTokImportUrl(url);
       else url = await resolveYelpImportUrl(url);
-      const business =
-        source === 'yelp'
-          ? await startYelpCollection(url, 'business', fetcher)
-          : await startTikTokCollection(url, fetcher);
+      let business: string;
       let reviews: string | null = null;
       let warning = '';
-      try {
-        if (source === 'yelp') reviews = await startYelpCollection(url, 'reviews', fetcher);
-      } catch {
-        warning = 'Review photos could not be requested. You can add photos manually.';
+      if (source === 'yelp') {
+        const [detailsJob, photosJob] = await Promise.allSettled([
+          startYelpCollection(url, 'business', fetcher),
+          startYelpCollection(url, 'reviews', fetcher),
+        ]);
+        if (detailsJob.status === 'rejected') throw detailsJob.reason;
+        business = detailsJob.value;
+        if (photosJob.status === 'fulfilled') reviews = photosJob.value;
+        else warning = 'Review photos could not be requested. You can add photos manually.';
+      } else {
+        business = await startTikTokCollection(url, fetcher);
       }
       return json(
         {
@@ -543,8 +577,15 @@ export async function handleSocialImport(
       if (!businesses) return json({ status: 'running' }, 202);
       return json(parseTikTokImport(businesses[0], current.url));
     }
+    if (parsed.data.preview) {
+      const businesses = await readSocialCollection(current.business, 1, fetcher);
+      if (!businesses) return json({ status: 'running', stage: 'details' }, 202);
+      const business = parseYelpBusiness(businesses[0], [], current.url);
+      if (!current.reviews) return json(yelpResult(business, current.warning));
+      // Business details can be edited as soon as their own snapshot is available.
+      return json({ status: 'running', stage: 'photos', preview: { business, warnings: [] } }, 202);
+    }
     let warning = current.warning;
-    // Check progress together; an early detail preview is downloaded only when requested.
     const [businessStatus, reviewStatus] = await Promise.allSettled([
       collectionReady(current.business, fetcher),
       current.reviews ? collectionReady(current.reviews, fetcher) : Promise.resolve(true),
@@ -552,29 +593,16 @@ export async function handleSocialImport(
     if (businessStatus.status === 'rejected') throw businessStatus.reason;
     if (reviewStatus.status === 'rejected')
       warning = 'Reviews could not be loaded. You can add photos manually.';
-    if (
-      businessStatus.value &&
-      reviewStatus.status === 'fulfilled' &&
-      !reviewStatus.value &&
-      parsed.data.preview
-    ) {
-      const businesses = await collectionSnapshot(current.business, 1, fetcher);
-      if (businesses)
-        return json(
-          {
-            status: 'running',
-            stage: 'photos',
-            preview: { business: parseYelpBusiness(businesses[0], [], current.url), warnings: [] },
-          },
-          202,
-        );
-    }
     if (!businessStatus.value || (reviewStatus.status === 'fulfilled' && !reviewStatus.value))
       return json({ status: 'running', stage: businessStatus.value ? 'photos' : 'details' }, 202);
     const [businesses, reviews] = await Promise.all([
       collectionSnapshot(current.business, 1, fetcher),
       current.reviews && reviewStatus.status === 'fulfilled'
-        ? collectionSnapshot(current.reviews, socialImportPolicy.maxReviews, fetcher).catch(() => {
+        ? collectionSnapshot(
+            current.reviews,
+            socialImportPolicy.maxYelpReviewSamples,
+            fetcher,
+          ).catch(() => {
             warning = 'Reviews could not be loaded. You can add photos manually.';
             return [];
           })
@@ -582,18 +610,7 @@ export async function handleSocialImport(
     ]);
     if (!businesses || reviews === null)
       return json({ status: 'running', stage: businesses ? 'photos' : 'details' }, 202);
-    const business = parseYelpBusiness(businesses[0], reviews, current.url);
-    const warnings = [
-      warning,
-      !business.website ? 'Website was not returned. Add it below if you have it.' : '',
-      !business.reviews.some((r) => r.photos.length)
-        ? 'No review photos were returned. You can add photo links below.'
-        : '',
-      business.price_tier
-        ? `Yelp reports ${business.price_tier}. Enter a numeric price range if you know it.`
-        : '',
-    ].filter(Boolean);
-    return json({ business, warnings });
+    return json(yelpResult(parseYelpBusiness(businesses[0], reviews, current.url), warning));
   } catch (error) {
     return json(
       {

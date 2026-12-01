@@ -37,6 +37,7 @@ type ImportState = {
   ) => Promise<string>;
   dismiss: (id: string) => void;
   resume: (id: string) => void;
+  keepYelpPhotos: (id: string, restaurantId: string) => void;
 };
 const Context = createContext<ImportState | null>(null);
 export function useRestaurantImports() {
@@ -233,5 +234,19 @@ export function RestaurantImportProvider({ children }: { children: ReactNode }) 
         jobs.map((job) => (job.id === id ? { ...job, status: 'running', error: '' } : job)),
       );
   };
-  return <Context.Provider value={{ jobs, start, dismiss, resume }}>{children}</Context.Provider>;
+  const keepYelpPhotos = (id: string, restaurantId: string) => {
+    if (owner)
+      update(owner, (jobs) =>
+        jobs.map((job) =>
+          job.id === id && job.source === 'yelp'
+            ? { ...job, restaurant_id: restaurantId, photos_only: true }
+            : job,
+        ),
+      );
+  };
+  return (
+    <Context.Provider value={{ jobs, start, dismiss, resume, keepYelpPhotos }}>
+      {children}
+    </Context.Provider>
+  );
 }

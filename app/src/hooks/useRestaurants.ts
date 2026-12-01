@@ -21,6 +21,8 @@ export interface RestaurantsState {
   refresh: () => Promise<void>;
   save: (input: RestaurantInput, id?: string) => Promise<Restaurant>;
   setFavorite: (id: string, value: boolean) => Promise<void>;
+  setVisitStatus: (id: string, status: Restaurant['status']) => Promise<void>;
+  visitStatusPending: string[];
   remove: (id: string) => Promise<void>;
   saveReview: (
     restaurantId: string,

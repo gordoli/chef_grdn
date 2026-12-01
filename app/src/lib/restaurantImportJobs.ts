@@ -26,6 +26,7 @@ export const restaurantImportJob = z.discriminatedUnion('source', [
     ...fields,
     source: z.literal('yelp'),
     related_tiktok: tikTokImportResult.optional(),
+    photos_only: z.boolean().default(false),
     result: yelpImportResult.nullable(),
     preview: yelpImportResult.nullable(),
   }),
@@ -61,7 +62,13 @@ export function restaurantImportLabel(job: RestaurantImportJob): string {
   return job.result?.name || 'TikTok import';
 }
 export function restaurantImportProgress(job: RestaurantImportJob): string {
-  if (job.status === 'ready') return 'Ready to review';
+  if (job.status === 'ready') {
+    if (job.source === 'yelp' && job.photos_only)
+      return job.result?.business.reviews.some((review) => review.photos.length)
+        ? 'Yelp photos ready to review'
+        : 'Yelp returned no review photos';
+    return 'Ready to review';
+  }
   if (job.status === 'paused') return job.error || 'Paused — resume to check progress';
   if (job.source === 'tiktok') return 'Reading the TikTok video…';
   return job.stage === 'photos'

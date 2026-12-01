@@ -32,6 +32,9 @@ export function RestaurantProvider({
   const [reviews, setReviews] = useState<RestaurantReview[]>([]);
   const [error, setError] = useState('');
   const [demoRestored, setDemoRestored] = useState(!isDemo);
+  const [visitStatusPending, setVisitStatusPending] = useState<string[]>([]);
+  const visitStatusRequests = useRef(new Set<string>());
+  const demoSnapshot = useRef(initialRestaurants);
   const canEdit = isDemo || isOwnerSession(session, profile);
   const generation = useRef(0);
   const updateRestaurants = (update: Restaurant[] | ((previous: Restaurant[]) => Restaurant[])) => {
@@ -86,7 +89,10 @@ export function RestaurantProvider({
     if (isDemo) {
       try {
         const stored = localStorage.getItem(demoKey);
-        if (stored) setRestaurants(z.array(restaurantRecord).parse(JSON.parse(stored)));
+        if (stored) {
+          demoSnapshot.current = z.array(restaurantRecord).parse(JSON.parse(stored));
+          setRestaurants(demoSnapshot.current);
+        }
       } catch {
         setError('The browser copy could not be restored.');
       }
@@ -137,6 +143,7 @@ export function RestaurantProvider({
   };
   const persistDemo = (next: Restaurant[]) => {
     localStorage.setItem(demoKey, JSON.stringify(next));
+    demoSnapshot.current = next;
     setRestaurants(next);
   };
   const save = async (input: RestaurantInput, id?: string): Promise<Restaurant> => {
@@ -152,11 +159,13 @@ export function RestaurantProvider({
       const result = {
         ...parsed,
         id: id ?? crypto.randomUUID(),
-        created_at: restaurants.find((r) => r.id === id)?.created_at ?? now,
+        created_at: demoSnapshot.current.find((r) => r.id === id)?.created_at ?? now,
         updated_at: now,
       };
       persistDemo(
-        id ? restaurants.map((r) => (r.id === id ? result : r)) : [...restaurants, result],
+        id
+          ? demoSnapshot.current.map((r) => (r.id === id ? result : r))
+          : [...demoSnapshot.current, result],
       );
       return result;
     }
@@ -184,7 +193,7 @@ export function RestaurantProvider({
     generation.current++;
     if (isDemo) {
       persistDemo(
-        restaurants.map((restaurant) =>
+        demoSnapshot.current.map((restaurant) =>
           restaurant.id === id
             ? { ...restaurant, is_favorite: value, updated_at: new Date().toISOString() }
             : restaurant,
@@ -207,11 +216,51 @@ export function RestaurantProvider({
     );
     await invalidatePublicCache();
   };
+  const setVisitStatus = async (id: string, status: Restaurant['status']) => {
+    if (!canEdit) throw new Error('Sign in as the owner to change visit status.');
+    z.uuid().parse(id);
+    if (status !== 'visited' && status !== 'want_to_go')
+      throw new Error('Choose a valid visit status.');
+    if (visitStatusRequests.current.has(id)) return;
+    visitStatusRequests.current.add(id);
+    setVisitStatusPending([...visitStatusRequests.current]);
+    const patch = status === 'visited' ? { status } : { status, rating: null, visited_on: null };
+    try {
+      if (isDemo) {
+        persistDemo(
+          demoSnapshot.current.map((restaurant) =>
+            restaurant.id === id
+              ? { ...restaurant, ...patch, updated_at: new Date().toISOString() }
+              : restaurant,
+          ),
+        );
+        return;
+      }
+      if (!supabase) throw new Error('Restaurant saving is not configured.');
+      const { data, error: failure } = await supabase
+        .from('restaurants')
+        .update(patch)
+        .eq('id', id)
+        .select('status,rating,visited_on,updated_at')
+        .single();
+      if (failure || !data) throw new Error('Could not change the visit status.');
+      generation.current++;
+      updateRestaurants((previous) =>
+        previous.map((restaurant) =>
+          restaurant.id === id ? { ...restaurant, ...data } : restaurant,
+        ),
+      );
+      await invalidatePublicCache();
+    } finally {
+      visitStatusRequests.current.delete(id);
+      setVisitStatusPending([...visitStatusRequests.current]);
+    }
+  };
   const remove = async (id: string) => {
     if (!canEdit) throw new Error('Only the owner can remove restaurants.');
     generation.current++;
     if (isDemo) {
-      persistDemo(restaurants.filter((r) => r.id !== id));
+      persistDemo(demoSnapshot.current.filter((r) => r.id !== id));
       return;
     }
     if (!supabase) throw new Error('Restaurant saving is not configured.');
@@ -268,6 +317,8 @@ export function RestaurantProvider({
         refresh,
         save,
         setFavorite,
+        setVisitStatus,
+        visitStatusPending,
         remove,
         saveReview,
         removeReview,

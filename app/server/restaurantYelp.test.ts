@@ -71,7 +71,7 @@ describe('Yelp import boundaries', () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ status: 'ready' }))
-      .mockResolvedValueOnce(Response.json({ status: 'building' }, { status: 202 }));
+      .mockResolvedValueOnce(new Response('Snapshot is not ready for download', { status: 202 }));
     expect(await readSocialCollection('sd_building', 5, fetcher)).toBeNull();
   });
   it('accepts only canonical HTTPS Yelp business URLs', () => {
@@ -149,6 +149,21 @@ describe('Yelp import boundaries', () => {
       parseYelpBusiness({ ...raw, url: 'https://www.yelp.com/biz/another-place' }, [], url),
     ).toThrow('No matching');
   });
+  it('includes valid photo reviews even when the first five reviews have no photos', () => {
+    const textReviews = Array.from({ length: 5 }, (_, index) => ({
+      ...review,
+      review_id: `text-${index}`,
+      Review_image: [],
+    }));
+    const business = parseYelpBusiness(raw, [...textReviews, review], url);
+    expect(business.reviews).toHaveLength(5);
+    expect(business.reviews[0].photos).toEqual([image]);
+  });
+  it('explains a Bright Data access block without exposing the raw error', () => {
+    expect(() =>
+      parseYelpBusiness({ input: { url }, error: 'Block was detected: provider text' }, [], url),
+    ).toThrow('Bright Data could not access this Yelp listing.');
+  });
   it('adds background photos without changing edits made after the early preview', () => {
     const early = parseYelpBusiness(raw, [], url);
     const edited = {
@@ -167,6 +182,13 @@ describe('Yelp import boundaries', () => {
         url: 'https://www.yelp.com/biz/another-restaurant',
       }),
     ).toEqual(edited);
+  });
+  it('keeps previously saved Yelp photos when importing details without reviews', () => {
+    const details = parseYelpBusiness(raw, [], url);
+    const previous = mergeYelpBusiness(emptyRestaurant, parseYelpBusiness(raw, [review], url));
+    const updated = mergeYelpBusiness(previous, details);
+    expect(restaurantPhotoUrls(updated)).toEqual([image]);
+    expect(mergeYelpReviewPhotos(updated, details)).toEqual(updated);
   });
   it('deduplicates repeated imports and updates only the selected location', () => {
     const b = parseYelpBusiness(raw, [review], url);
@@ -224,8 +246,12 @@ describe('Yelp import boundaries', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     for (const [endpoint, init] of fetcher.mock.calls) {
       expect(init.redirect).toBe('error');
-      expect(JSON.parse(init.body).limit_per_input).toBeLessThanOrEqual(5);
-      expect(new URL(endpoint).searchParams.get('limit_per_input')).toMatch(/^[15]$/);
+      expect(JSON.parse(init.body)).toEqual([
+        String(endpoint).includes('gd_lgzhlu9323u3k24jkv')
+          ? { url, unrecommended_reviews: false }
+          : { url },
+      ]);
+      expect(new URL(endpoint).searchParams.get('limit_per_input')).toMatch(/^(1|12)$/);
     }
   });
   it('returns an editable preview without any database writes', async () => {
@@ -311,7 +337,7 @@ describe('Yelp import boundaries', () => {
 });
 
 describe('progressive Yelp previews', () => {
-  it('returns details before photos when requested, then avoids downloading them again while waiting', async () => {
+  it('returns details without waiting for the review scraper, then checks for photos', async () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ snapshot_id: 'sd_business' }))
@@ -321,7 +347,6 @@ describe('progressive Yelp previews', () => {
     ).json();
     fetcher
       .mockResolvedValueOnce(Response.json({ status: 'ready' }))
-      .mockResolvedValueOnce(Response.json({ status: 'running' }))
       .mockResolvedValueOnce(Response.json([raw]));
     const preview = await handleSocialImport(
       req({ action: 'poll', ticket, preview: true }),
@@ -333,6 +358,10 @@ describe('progressive Yelp previews', () => {
       stage: 'photos',
       preview: { business: { name: raw.name, reviews: [] } },
     });
+    expect(fetcher.mock.calls.slice(2).map(([endpoint]) => new URL(endpoint).pathname)).toEqual([
+      '/datasets/v3/progress/sd_business',
+      '/datasets/v3/snapshot/sd_business',
+    ]);
     fetcher
       .mockResolvedValueOnce(Response.json({ status: 'ready' }))
       .mockResolvedValueOnce(Response.json({ status: 'running' }));
@@ -342,6 +371,32 @@ describe('progressive Yelp previews', () => {
       'early-preview-owner',
     );
     expect(await waiting.json()).toEqual({ status: 'running', stage: 'photos' });
-    expect(fetcher).toHaveBeenCalledTimes(7);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
+  it('completes the import with business details when review photos fail', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ snapshot_id: 'sd_business' }))
+      .mockResolvedValueOnce(Response.json({ snapshot_id: 'sd_reviews' }));
+    const { ticket } = await (
+      await handleSocialImport(req({ action: 'start', url }), fetcher, 'failed-reviews-owner')
+    ).json();
+    fetcher
+      .mockResolvedValueOnce(Response.json({ status: 'ready' }))
+      .mockResolvedValueOnce(Response.json({ status: 'failed' }))
+      .mockResolvedValueOnce(Response.json([raw]));
+    const response = await handleSocialImport(
+      req({ action: 'poll', ticket }),
+      fetcher,
+      'failed-reviews-owner',
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      business: { name: raw.name, reviews: [] },
+      warnings: expect.arrayContaining([
+        'Reviews could not be loaded. You can add photos manually.',
+      ]),
+    });
   });
 });

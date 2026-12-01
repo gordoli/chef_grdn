@@ -26,5 +26,6 @@ export const socialImportPolicy = {
   maxQuotaEntries: 500,
   maxRequestBytes: 8_192,
   maxProviderBytes: 2_000_000,
+  maxYelpReviewSamples: 12,
   maxReviews: 5,
 } as const;

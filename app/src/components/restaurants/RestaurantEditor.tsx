@@ -27,6 +27,7 @@ import type { Restaurant } from '@/lib/restaurants';
 import type { SharedRestaurantLink } from '@/lib/restaurantShareTarget';
 import { restaurantSearchLocation, restaurantSearchTerm } from '@/lib/restaurantDiscovery';
 import { RestaurantSourceSearch } from './RestaurantSourceSearch';
+import { canonicalYelpUrl } from '@/lib/restaurantYelp';
 
 export function RestaurantEditor({
   restaurant,
@@ -268,6 +269,20 @@ export function RestaurantEditor({
               Resume import
             </Button>
           )}
+          {step === 'yelp' && !importing && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                const url = canonicalYelpUrl(yelpLink);
+                if (url && locationIndex === 0) set('yelp_url', url);
+                socialImport.cancel();
+                navigate('details');
+              }}
+            >
+              Enter details manually
+            </Button>
+          )}
           {socialImport.job && (
             <Button type="button" variant="secondary" onClick={socialImport.cancel}>
               Dismiss import
@@ -320,7 +335,11 @@ export function RestaurantEditor({
           />
           {socialImport.job?.status !== 'ready' && socialImport.job && (
             <div className={styles.importNotes}>
-              <p role="status">{socialImport.progress}</p>
+              <p role="status">
+                {socialImport.job.status === 'running' && socialImport.job.preview
+                  ? 'Review photos are loading. You can save and review them later in Imports.'
+                  : socialImport.progress}
+              </p>
               <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                 Run in background
               </Button>

@@ -177,9 +177,13 @@ export function useRestaurantEditor(
       const result = job.result ?? job.preview;
       if (!result) return;
       if (appliedImport.current?.id !== job.id) {
-        setDraft((previous) => mergeYelpBusiness(previous, result.business, locationIndex));
+        setDraft((previous) =>
+          job.photos_only
+            ? mergeYelpReviewPhotos(previous, result.business)
+            : mergeYelpBusiness(previous, result.business, locationIndex),
+        );
         setImportWarnings(result.warnings);
-        setWizardStep('main');
+        setWizardStep(job.photos_only ? 'gallery' : 'main');
         setStep('details');
         appliedImport.current = { id: job.id, complete: !!job.result };
       } else if (job.result && !appliedImport.current.complete) {
@@ -239,15 +243,16 @@ export function useRestaurantEditor(
         return;
       }
       if (!input.success) throw new Error(input.error.issues[0].message);
-      if (socialImport.job?.status === 'running')
-        throw new Error(
-          'Photos are still loading. Keep this import in the background or skip photos.',
-        );
+      const waitingForPhotos = job?.source === 'yelp' && !!job.preview && !job.result;
       setBusy(true);
       const saved = await save(input.data, restaurant?.id);
-      socialImport.consume();
+      socialImport.finishSave(saved.id, waitingForPhotos);
       onOpenChange(false);
-      toast.success('Restaurant saved');
+      toast.success(
+        waitingForPhotos
+          ? 'Restaurant saved. Review pending Yelp photos in Imports.'
+          : 'Restaurant saved',
+      );
       router.push(`${isDemo ? '/demo' : ''}/restaurants/${saved.slug}`);
       router.refresh();
     } catch (failure) {

@@ -244,7 +244,13 @@
     height: 49px;
   }
 }
+.collection-page.page-width {
+  padding-bottom: var(--space-96);
+}
 @media (max-width: 640px) {
+  html {
+    scroll-padding-bottom: var(--mobile-dock-clearance);
+  }
   .site-header {
     padding: 0 var(--space-20);
     gap: var(--space-12);
@@ -260,7 +266,7 @@
     display: none;
   }
   .collection-page.page-width {
-    padding-bottom: var(--mobile-dock-clearance);
+    padding-bottom: calc(var(--mobile-dock-clearance) + var(--space-32));
   }
   .mobile-dock {
     position: fixed;

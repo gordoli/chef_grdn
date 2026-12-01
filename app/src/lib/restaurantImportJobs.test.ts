@@ -53,4 +53,13 @@ describe('saved background imports', () => {
     );
     expect(restored).toMatchObject([{ source: 'yelp', related_tiktok }]);
   });
+  it('retains a background photo import linked to its saved restaurant', () => {
+    const restaurant_id = '00000000-0000-4000-8000-000000000004';
+    const job = { ...base, stage: 'photos', photos_only: true, restaurant_id };
+    const stored = restoreRestaurantImports(JSON.stringify([job, base]), owner, 1000);
+    expect(stored).toMatchObject([
+      { ticket: base.ticket, stage: 'photos', photos_only: true, restaurant_id },
+      { photos_only: false, restaurant_id: null },
+    ]);
+  });
 });

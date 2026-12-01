@@ -270,14 +270,10 @@
   .sheet-topbar > div {
     gap: 0;
   }
-  .sheet-topbar button {
+  .sheet-topbar button,
+  .sheet-topbar a {
     width: 38px;
     height: 40px;
-  }
-  .sheet-topbar a {
-    height: 36px;
-    padding: 0 var(--space-12);
-    font-size: var(--text-11);
   }
   .recipe-detail-content {
     padding: var(--space-28) var(--space-20) var(--space-48);

@@ -95,6 +95,7 @@ export function mergeYelpReviewPhotos(
   previous: RestaurantInput,
   incoming: YelpBusiness,
 ): RestaurantInput {
+  if (!incoming.reviews.length) return previous;
   return {
     ...previous,
     yelp_data: previous.yelp_data.map((business) =>
@@ -166,7 +167,12 @@ export function mergeYelpBusiness(
           ? null
           : location.longitude,
   };
-  const yelp_data = [...previous.yelp_data.filter((b) => b.url !== business.url), business].slice(
+  const existing = previous.yelp_data.find((b) => b.url === business.url);
+  const refreshed = {
+    ...business,
+    reviews: business.reviews.length ? business.reviews : (existing?.reviews ?? []),
+  };
+  const yelp_data = [...previous.yelp_data.filter((b) => b.url !== business.url), refreshed].slice(
     -12,
   );
   const first = locations[0];

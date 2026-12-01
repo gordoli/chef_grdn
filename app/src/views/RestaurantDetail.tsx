@@ -36,8 +36,20 @@ import {
   restaurantNeighborhoods,
 } from '@/lib/restaurants';
 import { restaurantShareUrl } from '@/lib/restaurantSharing';
+import { errorMessage } from '@/lib/utils';
 export function RestaurantDetail({ slug, onBack }: { slug: string; onBack?: () => void }) {
-  const { restaurants, canEdit, isDemo, save, remove, error, refresh } = useRestaurants();
+  const {
+    restaurants,
+    canEdit,
+    isDemo,
+    save,
+    remove,
+    error,
+    refresh,
+    setFavorite,
+    setVisitStatus,
+    visitStatusPending,
+  } = useRestaurants();
   const restaurant = restaurants.find((r) => r.slug === slug);
   const [tab, setTab] = useState('details');
   const [editing, setEditing] = useState(false);
@@ -46,7 +58,8 @@ export function RestaurantDetail({ slug, onBack }: { slug: string; onBack?: () =
   const [videoLink, setVideoLink] = useState('');
   const [videoError, setVideoError] = useState('');
   const [shareLink, setShareLink] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const busy = saving || Boolean(restaurant && visitStatusPending.includes(restaurant.id));
   const router = useRouter();
   const prefix = isDemo ? '/demo' : '';
   if (!restaurant)
@@ -139,12 +152,25 @@ export function RestaurantDetail({ slug, onBack }: { slug: string; onBack?: () =
                 size="icon"
                 aria-label={restaurant.is_favorite ? 'Remove from favorites' : 'Add to favorites'}
                 disabled={busy}
-                onClick={() => void change({ is_favorite: !restaurant.is_favorite })}
+                onClick={() => {
+                  setBusy(true);
+                  void setFavorite(restaurant.id, !restaurant.is_favorite)
+                    .catch((failure) => toast.error(errorMessage(failure)))
+                    .finally(() => setBusy(false));
+                }}
               >
                 <Heart fill={restaurant.is_favorite ? 'currentColor' : 'none'} />
               </Button>
-              <Button className="glass-control" variant="ghost" onClick={() => setEditing(true)}>
-                <Pencil /> Edit
+              <Button
+                className="glass-control"
+                variant="ghost"
+                size="icon"
+                aria-label="Edit restaurant"
+                title="Edit restaurant"
+                disabled={busy}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil />
               </Button>
             </>
           )}
@@ -213,20 +239,19 @@ export function RestaurantDetail({ slug, onBack }: { slug: string; onBack?: () =
           <Button
             variant="secondary"
             disabled={busy}
-            onClick={() =>
-              void change(
-                restaurant.status === 'want_to_go'
-                  ? { status: 'visited' }
-                  : { status: 'want_to_go', rating: null, visited_on: null },
-              )
-            }
+            onClick={() => {
+              const visited = restaurant.status === 'visited';
+              void setVisitStatus(restaurant.id, visited ? 'want_to_go' : 'visited')
+                .then(() => toast.success(visited ? 'Moved to Want to try' : 'Moved to Been to'))
+                .catch((failure) => toast.error(errorMessage(failure)));
+            }}
           >
-            {restaurant.status === 'visited' ? <Check /> : <Plus />}
-            {restaurant.status === 'visited' ? 'Been to' : 'Want to go'}
+            {restaurant.status === 'visited' ? <Plus /> : <Check />}
+            {restaurant.status === 'visited' ? 'Move to Want to try' : 'Mark as tried'}
           </Button>
         ) : (
           <span className="restaurant-status-label">
-            {restaurant.status === 'visited' ? 'Been to' : 'Want to go'}
+            {restaurant.status === 'visited' ? 'Been to' : 'Want to try'}
           </span>
         )}
         {restaurant.is_takeout && (

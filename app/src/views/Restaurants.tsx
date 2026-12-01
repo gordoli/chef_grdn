@@ -41,6 +41,7 @@ import styles from './Restaurants.module.css';
 import { RestaurantSocialPills } from '@/components/restaurants/RestaurantSocialPills';
 import { RestaurantPhoto } from '@/components/restaurants/RestaurantPhoto';
 import { restaurantPhotoUrls } from '@/lib/restaurantYelp';
+import { errorMessage } from '@/lib/utils';
 import { sharedRestaurantLink, type SharedRestaurantLink } from '@/lib/restaurantShareTarget';
 const restaurantSorts = [
   ['oldest', 'Oldest added'],
@@ -51,7 +52,16 @@ const restaurantSorts = [
 ] as const;
 
 export function Restaurants() {
-  const { restaurants, error, refresh, canEdit, isDemo, setFavorite } = useRestaurants();
+  const {
+    restaurants,
+    error,
+    refresh,
+    canEdit,
+    isDemo,
+    setFavorite,
+    setVisitStatus,
+    visitStatusPending,
+  } = useRestaurants();
   const [tab, setTab] = useState<RestaurantTab>('visited');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [takeoutOnly, setTakeoutOnly] = useState(false);
@@ -189,7 +199,7 @@ export function Restaurants() {
           {(
             [
               { value: 'visited', label: 'Been to', icon: CircleCheck },
-              { value: 'want_to_go', label: 'Want to go', icon: MapPin },
+              { value: 'want_to_go', label: 'Want to try', icon: MapPin },
             ] as const
           ).map(({ value, label, icon: Icon }) => (
             <Button
@@ -352,7 +362,11 @@ export function Restaurants() {
       ) : (
         <div className={styles.list}>
           {filtered.map((restaurant) => (
-            <article key={restaurant.id} className={styles.item}>
+            <article
+              key={restaurant.id}
+              className={styles.item}
+              data-mark-tried={canEdit && restaurant.status === 'want_to_go'}
+            >
               <Link
                 href={`${prefix}/restaurants/${restaurant.slug}`}
                 className={styles.card}
@@ -416,18 +430,36 @@ export function Restaurants() {
                   )}
                 </div>
               </Link>
-              <Button
-                className={styles.favorite}
-                variant="ghost"
-                size="icon"
-                aria-label={`${restaurant.is_favorite ? 'Unfavorite' : 'Favorite'} ${restaurant.name}`}
-                aria-pressed={restaurant.is_favorite}
-                disabled={pendingFavorite !== null}
-                title={!canEdit ? 'Sign in as the owner to change favorites' : undefined}
-                onClick={() => void favorite(restaurant.id, !restaurant.is_favorite)}
-              >
-                <Heart fill={restaurant.is_favorite ? 'currentColor' : 'none'} />
-              </Button>
+              <div className={styles.actions}>
+                {canEdit && restaurant.status === 'want_to_go' && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Mark ${restaurant.name} as tried`}
+                    title="Mark as tried"
+                    disabled={visitStatusPending.includes(restaurant.id)}
+                    onClick={() =>
+                      void setVisitStatus(restaurant.id, 'visited')
+                        .then(() => toast.success(`${restaurant.name} moved to Been to`))
+                        .catch((failure) => toast.error(errorMessage(failure)))
+                    }
+                  >
+                    <CircleCheck />
+                  </Button>
+                )}
+                <Button
+                  className={styles.favorite}
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`${restaurant.is_favorite ? 'Unfavorite' : 'Favorite'} ${restaurant.name}`}
+                  aria-pressed={restaurant.is_favorite}
+                  disabled={pendingFavorite !== null}
+                  title={!canEdit ? 'Sign in as the owner to change favorites' : undefined}
+                  onClick={() => void favorite(restaurant.id, !restaurant.is_favorite)}
+                >
+                  <Heart fill={restaurant.is_favorite ? 'currentColor' : 'none'} />
+                </Button>
+              </div>
             </article>
           ))}
         </div>
